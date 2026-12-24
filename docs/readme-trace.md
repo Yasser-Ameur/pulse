@@ -69,9 +69,10 @@ ok  	github.com/pulse-stream/pulse/tests/integration	8.663s
   permission denied`): that verdict came from a local copy pulled on
   2026-08-19, not from the registry. R16 below is the fresh pull. Lesson kept
   in the readme skill: `docker pull` before judging a published image.
-- `gh release list -R Yasser-Ameur/pulse` → empty, no releases.
-- `git ls-remote --tags origin` → empty; the local tag `v0.1.0-phase1` was
-  never pushed. No binaries are published anywhere.
+- `gh release list -R Yasser-Ameur/pulse` → empty, no releases, and
+  `git ls-remote --tags origin` → empty, when this was checked. Since then
+  [releases](https://github.com/Yasser-Ameur/pulse/releases) with binaries
+  have been published.
 - A fresh `docker build -t pulse:tryit .` from a clean clone (see Try it
   below) builds and runs correctly: `/healthz` and `/readyz` both return
   200. This is the try-it path in the README.
@@ -186,7 +187,7 @@ precision the single run doesn't have.
 | License | `https://img.shields.io/github/license/Yasser-Ameur/pulse` | 200, live from repo metadata |
 | Go version | `https://img.shields.io/badge/go-1.26-00ADD8` | 200, static, matches `go.mod:3` (`go 1.26.5`) at time of writing |
 
-No release/version badge: nothing is tagged on the remote to point it at.
+No release/version badge at the time: nothing was tagged on the remote yet.
 
 ## quickstart.exe, bin/, data/
 

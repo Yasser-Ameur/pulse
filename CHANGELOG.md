@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- README rebuilt around a two terminal picture of the recorded session.
+
 ## [0.3.1] - 2026-09-02
 
 ### Fixed

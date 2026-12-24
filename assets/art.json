@@ -1,0 +1,10 @@
+{"name":"Pulse","tagline":"A single node event broker with a durable, replayable log.","mark":"mark.svg",
+"themes":{
+"dark":{"panel":"#04191b","glow":"#0f5156","edge":"#1f4a4f","body":"#071f23","text":"#e2f6f7","dim":"#7fa6aa","accent":"#22e1f2"},
+"light":{"panel":"#e4f5f5","glow":"#a9e4e6","edge":"#c3dfe0","body":"#ffffff","text":"#0d2a2e","dim":"#56777b","accent":"#067a8a"}},
+"hero":{"height":560,"items":[
+{"type":"terminal","src":"publish.txt","x":56,"y":48,"w":690,"size":17,"bar":"publisher"},
+{"type":"terminal","src":"replay.txt","x":660,"y":322,"w":572,"size":17,"bar":"consumer: replay in offset order"}]},
+"social":{"top":150,"width":540,"items":[
+{"type":"terminal","src":"publish.txt","x":650,"y":60,"w":690,"size":17,"bar":"publisher"},
+{"type":"terminal","src":"replay.txt","x":600,"y":410,"w":620,"size":17,"bar":"consumer"}]}}

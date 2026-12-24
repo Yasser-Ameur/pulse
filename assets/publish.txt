@@ -1,0 +1,11 @@
+$ ./pulse-cli topics create shipment-events
+created topic shipment-events (1 partitions)
+$ ./pulse-cli publish shipment-events --key order-4471 \
+    --message '{"status":"packed"}'
+published offset 0
+$ ./pulse-cli publish shipment-events --key order-4471 \
+    --message '{"status":"shipped"}'
+published offset 1
+$ ./pulse-cli publish shipment-events --key order-8823 \
+    --message '{"status":"packed"}'
+published offset 2

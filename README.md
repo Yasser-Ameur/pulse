@@ -1,44 +1,62 @@
-# Pulse
+<div align="center">
 
-A single-node event broker with a durable, checksummed log, a gRPC API, a
-CLI, and a public Go client, for services that need ordered replay without
-running a cluster.
+<img src="assets/mark.svg" width="112" alt="The Pulse mark: a white signal line on a teal tile">
 
-[![CI](https://github.com/Yasser-Ameur/pulse/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Yasser-Ameur/pulse/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/Yasser-Ameur/pulse)](LICENSE)
-[![Go 1.26](https://img.shields.io/badge/go-1.26-00ADD8)](go.mod)
+<h1 align="center">Pulse</h1>
 
-<img alt="Terminal recording: creating the shipment-events topic, subscribing with --follow, and watching three published records arrive live" src="assets/demo.gif" width="1000">
+**A single node event broker with a durable, replayable log.**<br>
+Written in Go, with checksummed records, ordered replay, gRPC, a CLI and a Go client, and no cluster to run.
+
+[![CI](https://img.shields.io/github/actions/workflow/status/Yasser-Ameur/pulse/ci.yml?branch=master&label=CI&style=flat-square)](https://github.com/Yasser-Ameur/pulse/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Yasser-Ameur/pulse?label=release&style=flat-square&color=0e8a94)](https://github.com/Yasser-Ameur/pulse/releases)
+[![License](https://img.shields.io/badge/license-Apache%202.0-555555?style=flat-square)](LICENSE)
+
+[Try it](#try-it) · [Features](#features) · [How it works](#how-it-works) · [Guarantees](#guarantees) · [Benchmark](#benchmark) · [Status](#status)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp 1x, assets/hero-dark@2x.webp 2x">
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.webp 1x, assets/hero-light@2x.webp 2x">
+  <img alt="Two terminals: a publisher sends three shipment events, and a consumer receives them in offset order 0, 1, 2" src="assets/hero-dark.webp" width="960">
+</picture>
+
+<sub>Commands and output from the session recorded by <a href="assets/demo.tape">demo.tape</a>, split into two windows with long lines wrapped.</sub>
+
+</div>
 
 ## Try it
 
-Docker is the only requirement. CI publishes the image on every push to
-`master`:
+You need Docker and git. The commands are bash; on Windows use Git Bash and run `export MSYS_NO_PATHCONV=1` first.
+
+**1. Start a broker**
 
 ```bash
-docker run -d --name pulse -p 9090:9090 -p 9091:9091 -v pulse-data:/data ghcr.io/yasser-ameur/pulse:latest
+docker run -d --name pulse \
+  -p 127.0.0.1:9090:9090 -p 127.0.0.1:9091:9091 \
+  -v pulse-data:/data ghcr.io/yasser-ameur/pulse:latest
 curl http://127.0.0.1:9091/healthz    # 200
 ```
 
-The CLI is not published on its own yet, so build it the way this repo's own
-gate does, from a clone, against the broker you just started (on Windows Git
-Bash, prefix any `docker` command that mounts a path with `MSYS_NO_PATHCONV=1`):
+Authentication is off in this image until you set `PULSE_AUTH_TOKENS`, so both ports are bound to your own machine only.
+
+**2. Publish a record and read it back**
+
+This builds the CLI inside a Go container that shares the broker's network.
 
 ```bash
 git clone https://github.com/Yasser-Ameur/pulse.git && cd pulse
 docker run --rm -v "$(pwd):/src" -w /src \
-  -e GOFLAGS=-mod=mod --add-host=host.docker.internal:host-gateway \
+  -e GOFLAGS=-mod=mod --network container:pulse \
   golang:1.26 bash -c '
-    go build -o /tmp/pulse-cli ./cmd/pulse-cli
-    /tmp/pulse-cli --addr host.docker.internal:9090 topics create shipment-events
-    /tmp/pulse-cli --addr host.docker.internal:9090 publish shipment-events \
+    go build -buildvcs=false -o /tmp/pulse-cli ./cmd/pulse-cli
+    /tmp/pulse-cli --addr 127.0.0.1:9090 topics create shipment-events
+    /tmp/pulse-cli --addr 127.0.0.1:9090 publish shipment-events \
       --key order-4471 --message "{\"status\":\"packed\"}"
-    /tmp/pulse-cli --addr host.docker.internal:9090 subscribe shipment-events \
+    /tmp/pulse-cli --addr 127.0.0.1:9090 subscribe shipment-events \
       --consumer fulfillment-worker
   '
 ```
 
-That last block, run this session, printed:
+The CLI prints this (from a [recorded run](docs/readme-trace.md) of the same three commands):
 
 ```
 created topic shipment-events (1 partitions)
@@ -46,92 +64,50 @@ published offset 0
 0	2026-09-02T15:03:25Z	{"status":"packed"}
 ```
 
-Every command above and in the rest of this README was run this session on
-this machine; the exact output is in [docs/readme-trace.md](docs/readme-trace.md).
+Prefer a binary? Each [release](https://github.com/Yasser-Ameur/pulse/releases) carries `pulse-server` and `pulse-cli` for Linux (amd64, arm64), macOS (arm64) and Windows (amd64).
 
-## Status
+<details>
+<summary><b>Watch the recorded session</b></summary>
 
-**Phase 1 (core broker)**: single-node broker with a durable segment log,
-topics, publish/subscribe with acknowledgements, a gRPC API, a CLI, and a
-full test suite. `ghcr.io/yasser-ameur/pulse:latest` is rebuilt by CI on
-every push to `master` and carries that commit in its
-`org.opencontainers.image.revision` label; no tag is pushed and no GitHub
-release with binaries exists yet. See [docs/Roadmap.md](docs/Roadmap.md) for
-what Phase 2 adds.
+<br>
 
-## Guarantees
+<img alt="Terminal recording: the broker starts, the shipment-events topic is created, a consumer follows it, and three published records arrive" src="assets/demo.gif" width="900">
 
-Pulse delivers each record **at-least-once**, ordered **totally within a
-partition**, and deduplicated **nowhere**: **consumers must be idempotent**.
-A consumer that crashes between processing a record and acknowledging it
-sees that record again on resume.
+</details>
 
-A stored cursor is the **next** offset to consume, not the last one
-consumed: after processing offset `N`, acknowledge `N+1`.
+## Features
 
-Publishes are acknowledged after fsync under the default `sync-mode:
-every-write`, and before fsync under `sync-mode: interval` (losing up to
-`sync-interval` on a machine crash). Independently of the mode, a record can
-be delivered before it is durable: there is no high watermark in the log.
+| You get | What it does |
+|---|---|
+| **A durable log** | Append only segments with sparse indexes and CRC-32C checked batches. After a crash, recovery cuts a torn tail at the last valid batch. |
+| **Replay and cursors** | Read a partition from any offset still on disk, or give a consumer a name and resume from the cursor it acknowledged. |
+| **Partitions** | 1 to 256 per topic, each with its own order and cursor. The caller picks the partition, and `client.PartitionForKey` routes by key. |
+| **Retention and compaction** | Delete old data by age or size, or keep the newest record per key with tombstones. Both work on sealed segments only (512 MiB each by default), and offsets are never renumbered. |
+| **Go client** | `pkg/client` retries publishes on `Unavailable` with jittered backoff, and resumes a broken subscription when it is following. |
+| **TLS and tokens** | Server TLS, client certificate checks and bearer tokens. All three are off by default. |
+| **Operations** | `/healthz`, `/readyz`, `/varz` and `/metrics` on a separate listener, and a shutdown that drains followers before it stops. |
 
-Not provided: exactly-once delivery, clustering, replication, consumer
-groups, and per-topic authorization (any valid token can do everything).
-TLS and token authentication are provided.
+## How it works
 
-[docs/Guarantees.md](docs/Guarantees.md) states each of these precisely,
-names the code that implements them, and lists what Pulse does not give you.
-
-## Highlights
-
-- **Durable by default.** Under `sync-mode: every-write`, publishes are
-  acknowledged only after fsync; torn writes recover by CRC-32C-validated
-  truncation. `sync-mode: interval` trades that for throughput.
-  [Guarantees.md](docs/Guarantees.md) section 2.
-- **Deterministic shutdown.** SIGTERM cancels live followers with
-  `codes.Unavailable` before `GracefulStop`, so an in-flight subscribe exits
-  with a clear error instead of hanging; the monitor listener stays up
-  through the whole sequence (`internal/server/server.go:171-174`).
-- **Separate monitor listener** (default `127.0.0.1:9091`, one config key
-  away from disabled) serves `/healthz`, `/readyz`, `/varz`, and
-  `/metrics`, so a probe or a Prometheus scrape never touches the data
-  plane. [Configuration.md](docs/Configuration.md).
-- **TLS and mTLS**: `tls.cert-file`/`tls.key-file` for server TLS,
-  `tls.client-ca-file` for client certificate verification; `pulse-cli`
-  takes `--tls-ca`, `--tls-cert`, `--tls-key`.
-- **Token authentication**, off by default with a startup warning
-  (`internal/server/server.go:103`): `auth.tokens` / `auth.token-file` /
-  `PULSE_AUTH_TOKENS` require a bearer token on every RPC once set. Health
-  and reflection stay open either way.
-- **Multi-partition topics**, 1 to 256 per topic
-  (`internal/domain/topic/topic.go:27`), each with its own order and
-  cursor; `client.PartitionForKey` routes by key on the caller's side.
-- **Log compaction**: a `compact` topic keeps only the newest record per
-  key, tombstones deletes, never renumbers offsets, and rewrites sealed
-  segments with a crash-safe copy-and-swap
-  (`tests/integration/compaction_test.go`).
-- **A public Go client**, `pkg/client`, with full-jitter retry on
-  `Unavailable` and transparent `Subscribe` resume
-  (`pkg/client/backoff_test.go:32-81`), module path `github.com/Yasser-Ameur/pulse`
-  (`go.mod:1`) matching the repository host: `go get github.com/Yasser-Ameur/pulse/pkg/client`.
-
-## Usage
-
-Create a topic, publish keyed JSON records, and read them back:
-
-```bash
-pulse-cli topics create shipment-events
-pulse-cli publish shipment-events --key order-4471 --message '{"status":"packed"}'
-pulse-cli publish shipment-events --key order-4471 --message '{"status":"shipped"}'
-pulse-cli subscribe shipment-events --consumer fulfillment-worker
+```mermaid
+flowchart TB
+    cli["pulse-cli and Go client"] -->|gRPC| api["gRPC handlers"]
+    api --> svc["Publish, subscribe and topic services"]
+    svc --> log[("Segment log<br/>one per partition")]
+    svc --> meta[("Pebble<br/>topics and cursors")]
+    mon["Monitor listener<br/>health and metrics"] -.- svc
 ```
 
-Watch new records as they arrive instead of reading what already exists:
+One process holds everything on one disk. [Architecture](docs/Architecture.md) describes the layers, [Storage](docs/Storage.md) the log format and recovery.
+
+<details>
+<summary><b>Use it from Go</b></summary>
+
+<br>
 
 ```bash
-pulse-cli subscribe shipment-events --follow --consumer fulfillment-worker
+go get github.com/Yasser-Ameur/pulse/pkg/client
 ```
-
-Or drive it from Go with the public client:
 
 ```go
 c, err := client.Dial("127.0.0.1:9090")
@@ -154,91 +130,86 @@ err = c.Subscribe(ctx, "shipment-events", 0, client.SubscribeOptions{Consumer: "
     })
 ```
 
-Or bring up a broker plus Prometheus scraping it with Docker Compose:
+A full program that also acknowledges its cursor is in [`examples/quickstart`](examples/quickstart/main.go).
 
-```bash
-docker compose -f examples/docker-compose.yaml up
-```
+</details>
 
-See [examples/](examples/) for configs and runnable programs, and
-[Client.md](docs/Client.md) for the full client reference.
+<details>
+<summary><b>CLI commands and Docker Compose</b></summary>
+
+<br>
+
+| Command | What it does |
+|---|---|
+| `pulse-cli topics create NAME --partitions N` | Creates a topic. |
+| `pulse-cli topics list`, `topics delete NAME` | Lists topics, or deletes one with its data. |
+| `pulse-cli publish TOPIC --key K --message M` | Publishes one record, routed by key when no `--partition` is given. |
+| `pulse-cli subscribe TOPIC --consumer ID` | Reads from the consumer's stored cursor, or the start, to the end of the log. Add `--follow` to keep receiving. |
+| `pulse-cli ack TOPIC --consumer ID --offset N` | Stores the next offset this consumer wants. |
+| `pulse-cli info` | Shows broker information. |
+
+`docker compose -f examples/docker-compose.yaml up` starts a broker with a Prometheus that scrapes it. Remove the Try it container first (`docker rm -f pulse`), since both use the same ports. The Compose file publishes ports 9090, 9091 and 9092 on every interface without authentication, so run it only on a network you trust.
+
+</details>
+
+## Guarantees
+
+Delivery is **at least once**, order is **total within a partition**, and nothing is deduplicated, so **consumers must be idempotent**.
+
+- A cursor is the next offset to consume: after processing offset `N`, acknowledge `N+1`.
+- With `sync-mode: every-write` (the default) a publish is acknowledged after fsync. With `interval` it is acknowledged before, and a machine crash can lose up to `sync-interval`.
+- The log has no high watermark, so a record can reach a consumer before it is durable.
+- There is no exactly once delivery, replication, clustering, consumer group or per topic permission.
+
+[Guarantees](docs/Guarantees.md) states each one precisely and names the code behind it.
 
 ## Benchmark
+
+**Pulse published slower than NATS JetStream at all three concurrency levels in this run.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/bench-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="assets/bench-light.png">
-  <img alt="Bar chart of publish throughput in messages per second, Pulse versus NATS JetStream, at concurrency 1, 8, and 32" src="assets/bench-dark.png" width="600">
+  <img alt="Bar chart of publish throughput: Pulse 243, 235 and 282 messages per second, JetStream 266, 291 and 356, at concurrency 1, 8 and 32" src="assets/bench-dark.png" width="600">
 </picture>
 
-Pulse against NATS JetStream, same paired harness
-(`bench/harness.go`), one run this session: same machine, Docker Desktop,
-both binaries and data on the container filesystem (not the Windows bind
-mount, which slows fsync by an order of magnitude), 3000 publishes per
-point, 256-byte payloads, `sync-mode: every-write` (fsync every batch) on
-both sides.
-
-| | conc=1 | conc=8 | conc=32 |
+| | concurrency 1 | concurrency 8 | concurrency 32 |
 |---|---|---|---|
-| pulse | 243 msg/s | 235 msg/s | 282 msg/s |
-| jetstream | 266 msg/s | 291 msg/s | 356 msg/s |
+| Pulse, messages per second | 243 | 235 | 282 |
+| JetStream, messages per second | 266 | 291 | 356 |
+| Pulse, p99 latency | 15 ms | 119 ms | 165 ms |
+| JetStream, p99 latency | 15 ms | 63 ms | 128 ms |
 
-This says the two are in the same class on this box under this one
-configuration, nothing more: it is a single run, not an average, and a
-second run on the same machine landed at 349/435/445 msg/s for Pulse while
-keeping the same relative band against JetStream. Full numbers and command
-in [docs/readme-trace.md](docs/readme-trace.md); reproduce with
-[bench/README.md](bench/README.md).
+Conditions: one run on 2026-09-02, both brokers on the same machine under Docker Desktop on Windows, data on the container filesystem, about 3000 publishes per point, 256 byte payloads, fsync on every write on both sides. Treat it as one sample, not a capacity figure: a smaller [smoke run](bench/README.md#sample-run) with other settings had Pulse ahead. The [raw results](assets/bench-publish.json) and the [full command](docs/readme-trace.md) are in the repo.
 
-## Repository map
+## Status
 
-| Path | Purpose |
+| Tested in CI | Not covered |
 |---|---|
-| `api/proto/pulse/v1/` | Wire contract (protobuf sources) |
-| `pkg/api/pulse/v1/pulsepb/` | Generated Go wire types |
-| `cmd/pulse-server`, `cmd/pulse-cli` | Binaries |
-| `internal/domain` | Pure domain model |
-| `internal/application` | Ports, use cases, services |
-| `internal/adapters` | gRPC handlers and CLI |
-| `internal/infrastructure` | Storage engine, metadata store, config, logging, networking |
-| `internal/server` | Composition root |
-| `tests/integration/` | End-to-end in-process tests |
-| `docs/` | Design documentation |
+| Unit and integration tests, also under the race detector | A soak test or long running load |
+| A coverage floor of 65 percent | Power loss on real hardware: the crash tests simulate torn files |
+| Crash recovery and compaction tests in [`tests/integration`](tests/integration) | Anything beyond one node: there is no replication |
+| Formatting, lint, vulnerability scan, bench harness build and binaries | Public API stability, which is not promised yet |
+
+The public image is rebuilt on every push to `master`. [Roadmap](docs/Roadmap.md) lists what comes next.
 
 ## Documentation
 
-- [Guarantees.md](docs/Guarantees.md): delivery, durability, and non-goals
-- [Repository.md](docs/Repository.md): layout and rules
-- [Architecture.md](docs/Architecture.md): layers, domain model, extension points
-- [Storage.md](docs/Storage.md): log format, indexes, recovery, retention
-- [Protocol.md](docs/Protocol.md): gRPC contract and versioning
-- [Concurrency.md](docs/Concurrency.md): goroutines, locks, shutdown
-- [Configuration.md](docs/Configuration.md): every config key, TLS setup, monitor endpoints
-- [Operations.md](docs/Operations.md): production shutdown, probes, metrics, limits, readiness checklist
-- [Client.md](docs/Client.md): the public Go client and CLI TLS flags
-- [Roadmap.md](docs/Roadmap.md): phase plan and extension points
+[Configuration](docs/Configuration.md) · [Operations](docs/Operations.md) · [Client](docs/Client.md) · [Protocol](docs/Protocol.md) · [Concurrency](docs/Concurrency.md) · [Repository layout](docs/Repository.md) · [Changelog](CHANGELOG.md)
 
-## Development
+## Contributing
 
-With Go 1.26 installed the `Makefile` targets work directly; without it,
-run them inside `golang:1.26` the way the trace does
-([docs/readme-trace.md](docs/readme-trace.md) has the exact invocation):
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the gate to run before a pull request. The `Makefile` works offline by default, so pass the settings CI uses. From the clone:
 
 ```bash
-make fmt              # gofmt
-make lint             # golangci-lint
-make test             # go test ./...
-make test-race        # go test -race ./...
-make coverage         # coverage report (coverage.out, coverage.html)
-make coverage-check   # coverage report, failing below COVERAGE_FLOOR (65)
-make image            # build the container image
+docker run --rm -v "$(pwd):/src" -w /src golang:1.26 \
+  make fmt-check vet test-race coverage-check \
+  GOPROXY=https://proxy.golang.org,direct GOSUMDB=sum.golang.org CGO=1
+docker run --rm -v "$(pwd):/src" -w /src golangci/golangci-lint:v2.12.2 golangci-lint run
 ```
 
-CI (GitHub Actions) checks formatting, vets and lints, runs unit and
-integration tests, runs them again with the race detector, enforces the
-coverage floor, runs the bench harness, and builds both binaries
-(`.github/workflows/ci.yml`).
+Security reports go through [`SECURITY.md`](SECURITY.md).
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+[Apache 2.0](LICENSE).
