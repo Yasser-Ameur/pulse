@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - gRPC 1.83.2 and golang.org/x/net 0.64.0 replace versions with seven published
   vulnerabilities that govulncheck finds reachable from Pulse.
+- klauspost/compress 1.20.2 replaces versions with two published vulnerabilities in its
+  zstd and s2 packages.
 
 ## [0.3.1] - 2026-09-02
 
